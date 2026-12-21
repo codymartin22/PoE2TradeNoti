@@ -7,24 +7,22 @@ on:
         description: 'Send Discord notifications for newly inserted items'
         type: boolean
         default: true
-  # Bỏ comment bên dưới nếu muốn chạy tự động mỗi 15 phút (khuyên dùng với self-hosted runner)
-  # schedule:
-  #   - cron: '*/15 * * * *'
+  # Bỏ comment bên dưới nếu muốn chạy tự động mỗi 15 phút
+  schedule:
+    - cron: '*/15 * * * *'
 
 jobs:
   ingest:
-    # Lưu ý: GitHub-hosted runner (ubuntu-latest) dùng IP Azure datacenter.
-    # Nếu bước lấy dữ liệu gọi trực tiếp pathofexile.com, hãy dùng self-hosted runner trên máy ở nhà:
-    # runs-on: self-hosted
     runs-on: ubuntu-latest
 
     steps:
-      - name: Push trade history payload to Bot Ingest API
+      - name: Fetch trade history and push to Bot Ingest API
         env:
           BOT_INGEST_URL: ${{ secrets.BOT_INGEST_URL }}
           BOT_INGEST_SECRET: ${{ secrets.BOT_INGEST_SECRET }}
           SOURCE_API_URL: ${{ secrets.SOURCE_API_URL }}
           SOURCE_API_HEADER: ${{ secrets.SOURCE_API_HEADER }}
+          POESESSID: ${{ secrets.POESESSID }}
           NOTIFY_FLAG: ${{ inputs.notify }}
         run: |
           if [ -z "$BOT_INGEST_URL" ] || [ -z "$BOT_INGEST_SECRET" ]; then
@@ -37,11 +35,28 @@ jobs:
             exit 1
           fi
 
+          CURL_ARGS=(-fsSL -H "Accept: application/json")
+
+          # Tách nhiều header trong SOURCE_API_HEADER bằng dấu "||" (không cần khoảng trắng/xuống dòng) hoặc xuống dòng
+          HAS_COOKIE_HEADER=false
           if [ -n "$SOURCE_API_HEADER" ]; then
-            curl -fsSL -H "$SOURCE_API_HEADER" "$SOURCE_API_URL" -o payload.json
-          else
-            curl -fsSL "$SOURCE_API_URL" -o payload.json
+            NORMALIZED_HEADERS="${SOURCE_API_HEADER//||/$'\n'}"
+            while IFS= read -r header_line; do
+              header_line="${header_line%$'\r'}"
+              [ -z "$header_line" ] && continue
+              case "${header_line,,}" in
+                cookie:*) HAS_COOKIE_HEADER=true ;;
+              esac
+              CURL_ARGS+=(-H "$header_line")
+            done <<< "$NORMALIZED_HEADERS"
           fi
+
+          # Dùng thẳng secret POESESSID (không cần khoảng trắng, không cần SOURCE_API_HEADER)
+          if [ "$HAS_COOKIE_HEADER" = "false" ] && [ -n "$POESESSID" ]; then
+            CURL_ARGS+=(-H "Cookie: POESESSID=${POESESSID}")
+          fi
+
+          curl "${CURL_ARGS[@]}" "$SOURCE_API_URL" -o payload.json
 
           NOTIFY_QS="${NOTIFY_FLAG:-true}"
           RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "${BOT_INGEST_URL%/}/api/trade/ingest?notify=${NOTIFY_QS}" \
