@@ -1,0 +1,16 @@
+services:
+  poe2-discord-bot:
+    image: codymartin22/poe2-discord-bot:latest
+    container_name: poe2-discord-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

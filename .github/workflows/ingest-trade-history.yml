@@ -1,0 +1,58 @@
+name: Ingest PoE 2 Trade History
+
+on:
+  workflow_dispatch:
+    inputs:
+      notify:
+        description: 'Send Discord notifications for newly inserted items'
+        type: boolean
+        default: true
+  # Bỏ comment bên dưới nếu muốn chạy tự động mỗi 15 phút (khuyên dùng với self-hosted runner)
+  # schedule:
+  #   - cron: '*/15 * * * *'
+
+jobs:
+  ingest:
+    # Lưu ý: GitHub-hosted runner (ubuntu-latest) dùng IP Azure datacenter.
+    # Nếu bước lấy dữ liệu gọi trực tiếp pathofexile.com, hãy dùng self-hosted runner trên máy ở nhà:
+    # runs-on: self-hosted
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Push trade history payload to Bot Ingest API
+        env:
+          BOT_INGEST_URL: ${{ secrets.BOT_INGEST_URL }}
+          BOT_INGEST_SECRET: ${{ secrets.BOT_INGEST_SECRET }}
+          SOURCE_API_URL: ${{ secrets.SOURCE_API_URL }}
+          SOURCE_API_HEADER: ${{ secrets.SOURCE_API_HEADER }}
+          NOTIFY_FLAG: ${{ inputs.notify }}
+        run: |
+          if [ -z "$BOT_INGEST_URL" ] || [ -z "$BOT_INGEST_SECRET" ]; then
+            echo "Missing BOT_INGEST_URL or BOT_INGEST_SECRET in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -z "$SOURCE_API_URL" ]; then
+            echo "Missing SOURCE_API_URL in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          if [ -n "$SOURCE_API_HEADER" ]; then
+            curl -fsSL -H "$SOURCE_API_HEADER" "$SOURCE_API_URL" -o payload.json
+          else
+            curl -fsSL "$SOURCE_API_URL" -o payload.json
+          fi
+
+          NOTIFY_QS="${NOTIFY_FLAG:-true}"
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "${BOT_INGEST_URL%/}/api/trade/ingest?notify=${NOTIFY_QS}" \
+            -H "Authorization: Bearer ${BOT_INGEST_SECRET}" \
+            -H "Content-Type: application/json" \
+            --data-binary @payload.json)
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          echo "HTTP $HTTP_CODE: $BODY"
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            exit 1
+          fi

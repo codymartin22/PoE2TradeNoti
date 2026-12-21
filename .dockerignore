@@ -1,0 +1,11 @@
+# Không bao giờ đóng gói secret hoặc dependencies cục bộ vào image
+.env
+.env.*
+!.env.example
+node_modules/
+data/
+.git/
+.gitignore
+*.log
+README.md
+docker-compose.yml
