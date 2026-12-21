@@ -1,0 +1,19 @@
+
+name: Test POE2 Merchant History
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Test GGG API
+        env:
+          POESESSID: ${{ secrets.POESESSID }}
+        run: |
+          curl -sS -w "\nHTTP_STATUS:%{http_code}\n" \
+            "https://www.pathofexile.com/api/trade2/history/poe2/Conquerors%20of%20Wraeclast" \
+            -H "Cookie: POESESSID=$POESESSID" \
+            -H "Accept: application/json"
